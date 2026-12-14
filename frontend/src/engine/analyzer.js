@@ -6,14 +6,19 @@ const DEBUG_LOG_PATTERN = /\b(console\.log|print)\s*\(/;
 const BARE_EXCEPT_PATTERN = /^\s*except\s*:/;
 const EMPTY_CATCH_PATTERN = /catch\s*\([^)]*\)\s*\{\s*\}/;
 
-export const PR_PRESETS = [
+export const PR_BUNDLES = [
   {
-    id: 'auth-pr',
-    title: 'PR #42 — JWT Auth Middleware',
-    language: 'python',
-    author: '@kirtan061',
-    branch: 'feat/jwt-refresh',
-    code: `import os
+    id: 'pr-42',
+    number: 42,
+    title: 'feat: add JWT session middleware and webhook signature check',
+    author: 'kirtan061',
+    baseBranch: 'develop',
+    headBranch: 'feat/jwt-auth',
+    files: [
+      {
+        path: 'backend/auth/middleware.py',
+        language: 'python',
+        code: `import os
 import subprocess
 
 API_SECRET = "sk_live_passdrive_998123"
@@ -30,14 +35,11 @@ def authenticate_user(cursor, user_id, cmd):
     except:
         pass
     return cursor.fetchone()`,
-  },
-  {
-    id: 'react-pr',
-    title: 'PR #87 — Payment Webhook Card',
-    language: 'javascript',
-    author: '@kirtan061',
-    branch: 'feat/checkout-ui',
-    code: `const STRIPE_TOKEN = "rk_test_51P9xyzSecretToken";
+      },
+      {
+        path: 'web/billing/ReceiptView.jsx',
+        language: 'javascript',
+        code: `const STRIPE_TOKEN = "rk_test_51P9xyzSecretToken";
 
 export function renderReceipt(htmlSnippet, payload) {
   console.log("Webhook payload:", payload);
@@ -49,14 +51,11 @@ export function renderReceipt(htmlSnippet, payload) {
     };
   } catch (err) {}
 }`,
-  },
-  {
-    id: 'clean-pr',
-    title: 'PR #94 — Parameterized Query Service',
-    language: 'python',
-    author: '@kirtan061',
-    branch: 'refactor/db-queries',
-    code: `import os
+      },
+      {
+        path: 'backend/bookings/queries.py',
+        language: 'python',
+        code: `import os
 import logging
 
 logger = logging.getLogger(__name__)
@@ -71,6 +70,8 @@ def fetch_active_packages(cursor, transmission: str):
     rows = cursor.fetchall()
     logger.info("Loaded %d packages", len(rows))
     return rows`,
+      },
+    ],
   },
 ];
 
@@ -89,9 +90,12 @@ export function analyzeCodeLocally(code, language = 'python') {
         severity: 'critical',
         category: 'Security',
         line: lineNum,
-        title: 'Hardcoded credential or API secret',
-        description: 'Sensitive credentials should never be committed in source code.',
-        suggestion: 'Load via os.environ.get("SECRET_KEY") or import.meta.env.',
+        title: 'Hardcoded secret committed in source',
+        description: 'Move credentials to environment variables instead of committing string literals.',
+        suggestion: 'Load via os.environ.get("API_SECRET", "") or import.meta.env.',
+        fixLine: language === 'python'
+          ? 'API_SECRET = os.environ.get("API_SECRET", "")'
+          : 'const STRIPE_TOKEN = import.meta.env.VITE_STRIPE_PUBLIC_KEY || "";',
       });
     }
 
@@ -101,9 +105,10 @@ export function analyzeCodeLocally(code, language = 'python') {
         severity: 'critical',
         category: 'Security',
         line: lineNum,
-        title: 'Potential SQL injection via string interpolation',
-        description: 'Interpolating user inputs into SQL exposes query structure.',
-        suggestion: 'Use parameterized queries: cursor.execute("... WHERE id = %s", [user_id]).',
+        title: 'SQL injection via string interpolation',
+        description: 'Pass user parameters separately rather than formatting into SQL strings.',
+        suggestion: 'Use parameterized query binding: cursor.execute("SELECT ... WHERE id = %s", [user_id])',
+        fixLine: '    query = "SELECT id, email, role FROM core_users WHERE id = %s"',
       });
     }
 
@@ -113,9 +118,10 @@ export function analyzeCodeLocally(code, language = 'python') {
         severity: 'critical',
         category: 'Security',
         line: lineNum,
-        title: 'Unsafe subprocess invocation with shell=True',
-        description: 'shell=True enables command injection when inputs are untrusted.',
-        suggestion: 'Pass an argument list with shell=False.',
+        title: 'Subprocess called with shell=True',
+        description: 'Avoid shell=True to prevent OS command injection.',
+        suggestion: 'Pass command arguments as a list with shell=False.',
+        fixLine: '                    subprocess.run([cmd], shell=False, check=True)',
       });
     }
 
@@ -125,9 +131,12 @@ export function analyzeCodeLocally(code, language = 'python') {
         severity: 'warning',
         category: 'Security',
         line: lineNum,
-        title: 'Dynamic code / raw DOM execution detected',
-        description: 'eval/exec or dangerouslySetInnerHTML introduces XSS/execution risk.',
-        suggestion: 'Replace with JSON.parse or sanitized React JSX rendering.',
+        title: 'Dynamic code / raw HTML execution',
+        description: 'eval() and raw HTML injection expose XSS and arbitrary code execution vectors.',
+        suggestion: 'Replace eval with JSON.parse() and render escaped JSX.',
+        fixLine: line.includes('eval')
+          ? '  const parsed = JSON.parse(payload);'
+          : '      textContent: htmlSnippet,',
       });
     }
 
@@ -137,9 +146,12 @@ export function analyzeCodeLocally(code, language = 'python') {
         severity: 'info',
         category: 'Maintainability',
         line: lineNum,
-        title: 'Debug output left in PR diff',
-        description: 'Avoid shipping raw console.log or print statements to production.',
-        suggestion: 'Replace with structured logger or remove before merge.',
+        title: 'Debug log statement left in diff',
+        description: 'Replace stdout debug logs with structured logging before merging.',
+        suggestion: 'Remove debug print/console.log or use structured logger.',
+        fixLine: language === 'python'
+          ? '    # structured logging handled by middleware'
+          : '  // webhook event audited server-side',
       });
     }
 
@@ -149,9 +161,10 @@ export function analyzeCodeLocally(code, language = 'python') {
         severity: 'warning',
         category: 'Reliability',
         line: lineNum,
-        title: 'Bare except clause catches system exits',
-        description: 'Bare except hides KeyboardInterrupt and masks real exceptions.',
-        suggestion: 'Catch explicit types: except ValueError as exc:',
+        title: 'Bare except catches SystemExit & KeyboardInterrupt',
+        description: 'Catching all exceptions silently hides real runtime failures.',
+        suggestion: 'Catch explicit exception classes such as except (ValueError, RuntimeError) as exc:',
+        fixLine: '    except (ValueError, OSError) as exc:',
       });
     }
 
@@ -162,8 +175,9 @@ export function analyzeCodeLocally(code, language = 'python') {
         category: 'Reliability',
         line: lineNum,
         title: 'Swallowed exception in empty catch block',
-        description: 'Silent catch blocks make production debugging difficult.',
-        suggestion: 'Log the error or propagate a typed error response.',
+        description: 'Silent catch blocks obscure failures in production.',
+        suggestion: 'Return an explicit fallback or rethrow typed errors.',
+        fixLine: '  } catch (err) { return { error: err.message }; }',
       });
     }
 
@@ -175,8 +189,9 @@ export function analyzeCodeLocally(code, language = 'python') {
         category: 'Complexity',
         line: lineNum,
         title: 'Deep control-flow nesting (4+ levels)',
-        description: 'Deeply nested logic increases cognitive load and test complexity.',
-        suggestion: 'Extract a helper function or use early-return guard clauses.',
+        description: 'Deeply nested conditions reduce clarity and test coverage.',
+        suggestion: 'Flatten with early returns or extract a helper.',
+        fixLine: null,
       });
     }
   });

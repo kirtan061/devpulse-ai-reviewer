@@ -1,273 +1,379 @@
 import React, { useMemo, useState } from 'react';
 import {
+  GitPullRequest,
+  FileCode2,
   ShieldAlert,
   AlertTriangle,
   Info,
-  Sparkles,
-  GitPullRequest,
+  CheckCircle2,
   Copy,
   Check,
-  Terminal,
-  CheckCircle2,
-  Code2,
+  Wand2,
+  RotateCcw,
+  GitBranch,
+  ExternalLink,
 } from 'lucide-react';
-import { analyzeCodeLocally, PR_PRESETS } from './engine/analyzer';
+import { analyzeCodeLocally, PR_BUNDLES } from './engine/analyzer';
 
-const SEVERITY_META = {
+const SEVERITY_STYLE = {
   critical: {
-    label: 'Critical',
+    pill: 'bg-[#F85149]/15 text-[#FF7B72] border-[#F85149]/40',
+    row: 'bg-[#F85149]/10',
     icon: ShieldAlert,
-    badge: 'bg-rose-500/15 text-rose-300 border-rose-500/40',
-    border: 'border-rose-500/35',
+    label: 'Critical',
   },
   warning: {
-    label: 'Warning',
+    pill: 'bg-[#D29922]/15 text-[#E3B341] border-[#D29922]/40',
+    row: 'bg-[#D29922]/10',
     icon: AlertTriangle,
-    badge: 'bg-amber-500/15 text-amber-300 border-amber-500/40',
-    border: 'border-amber-500/35',
+    label: 'Warning',
   },
   info: {
-    label: 'Suggestion',
+    pill: 'bg-[#388BFD]/15 text-[#79C0FF] border-[#388BFD]/40',
+    row: 'bg-[#388BFD]/5',
     icon: Info,
-    badge: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/40',
-    border: 'border-cyan-500/35',
+    label: 'Note',
   },
 };
 
 export function App() {
-  const [selectedPresetId, setSelectedPresetId] = useState(PR_PRESETS[0].id);
-  const [language, setLanguage] = useState(PR_PRESETS[0].language);
-  const [code, setCode] = useState(PR_PRESETS[0].code);
+  const pr = PR_BUNDLES[0];
+  const [files, setFiles] = useState(pr.files);
+  const [activePath, setActivePath] = useState(pr.files[0].path);
+  const [viewMode, setViewMode] = useState('review'); // 'review' | 'editor'
   const [copied, setCopied] = useState(false);
 
-  const report = useMemo(() => analyzeCodeLocally(code, language), [code, language]);
+  const fileAnalyses = useMemo(
+    () =>
+      files.map((file) => ({
+        ...file,
+        report: analyzeCodeLocally(file.code, file.language),
+      })),
+    [files],
+  );
 
-  const handleSelectPreset = (preset) => {
-    setSelectedPresetId(preset.id);
-    setLanguage(preset.language);
-    setCode(preset.code);
+  const activeFile =
+    fileAnalyses.find((f) => f.path === activePath) || fileAnalyses[0];
+
+  const totalFindings = fileAnalyses.reduce(
+    (acc, f) => ({
+      critical: acc.critical + f.report.summary.critical,
+      warning: acc.warning + f.report.summary.warning,
+      info: acc.info + f.report.summary.info,
+    }),
+    { critical: 0, warning: 0, info: 0 },
+  );
+
+  const overallScore = Math.round(
+    fileAnalyses.reduce((acc, f) => acc + f.report.score, 0) / fileAnalyses.length,
+  );
+  const readyToMerge = totalFindings.critical === 0;
+
+  const applyFix = (lineNum, replacementLine) => {
+    if (!replacementLine) return;
+    setFiles((prev) =>
+      prev.map((file) => {
+        if (file.path !== activeFile.path) return file;
+        const nextLines = file.code.split('\n');
+        nextLines[lineNum - 1] = replacementLine;
+        return { ...file, code: nextLines.join('\n') };
+      }),
+    );
   };
 
-  const handleCopyMarkdown = async () => {
+  const resetFiles = () => {
+    setFiles(pr.files);
+  };
+
+  const handleCopyReview = async () => {
     const lines = [
-      `## DevPulse AI PR Review — Score: ${report.score}/100 (Grade ${report.grade})`,
-      `- Critical: ${report.summary.critical} | Warnings: ${report.summary.warning} | Suggestions: ${report.summary.info}`,
+      `### DevPulse Review Summary — Overall Score: ${overallScore}/100`,
+      `Status: ${readyToMerge ? 'Approved (No blocking issues)' : 'Changes Requested'}`,
       '',
-      ...report.findings.map(
-        (f) => `- **[${f.severity.toUpperCase()}] Line ${f.line} (${f.category})**: ${f.title} — _${f.suggestion}_`,
+      ...fileAnalyses.flatMap((f) =>
+        f.report.findings.map(
+          (item) => `- \`${f.path}:${item.line}\` **[${item.severity.toUpperCase()}]** ${item.title} — ${item.suggestion}`,
+        ),
       ),
     ];
     try {
       await navigator.clipboard.writeText(lines.join('\n'));
       setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
+      setTimeout(() => setCopied(false), 1600);
     } catch {
       setCopied(false);
     }
   };
 
-  const scoreColor =
-    report.score >= 88 ? '#10B981' : report.score >= 70 ? '#F59E0B' : '#F43F5E';
+  const lines = activeFile.code.split('\n');
+  const findingsByLine = activeFile.report.findings.reduce((map, f) => {
+    map[f.line] = map[f.line] || [];
+    map[f.line].push(f);
+    return map;
+  }, {});
 
   return (
-    <div className="min-h-screen bg-[#050816] text-slate-100">
-      {/* Header */}
-      <header className="border-b border-slate-800/80 bg-[#070C1B]/90 backdrop-blur-md sticky top-0 z-30">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-4 sm:px-6">
+    <div className="min-h-screen bg-[#0D1117] text-[#E6EDF3] font-sans">
+      {/* Top GitHub-style Header */}
+      <header className="border-b border-[#30363D] bg-[#161B22]">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-cyan-500/25 to-violet-500/25 border border-cyan-400/40">
-              <Sparkles className="h-5 w-5 text-cyan-300" />
-            </div>
+            <span className="flex h-8 w-8 items-center justify-center rounded-md bg-[#21262D] border border-[#30363D] text-[#E6EDF3] font-mono text-xs font-bold">
+              DP
+            </span>
             <div>
-              <h1 className="text-lg font-extrabold tracking-tight text-white">
-                DevPulse <span className="text-cyan-400">AI Reviewer</span>
-              </h1>
-              <p className="text-xs text-slate-400">
-                Static AST + Security &amp; PR Health Inspector
+              <div className="flex items-center gap-2 text-sm font-semibold text-white">
+                <span>DevPulse</span>
+                <span className="text-[#7D8590]">/</span>
+                <span className="font-mono text-xs text-[#7D8590]">
+                  PR #{pr.number}
+                </span>
+              </div>
+              <p className="text-xs text-[#7D8590]">
+                {pr.title}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2">
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium ${
+                readyToMerge
+                  ? 'bg-[#238636]/15 border-[#2EA043]/50 text-[#3FB950]'
+                  : 'bg-[#F85149]/15 border-[#F85149]/40 text-[#FF7B72]'
+              }`}
+            >
+              {readyToMerge ? (
+                <CheckCircle2 className="h-3.5 w-3.5" />
+              ) : (
+                <GitPullRequest className="h-3.5 w-3.5" />
+              )}
+              {readyToMerge ? 'Checks Passing' : `${totalFindings.critical} Blocking`}
+            </span>
+
+            <button
+              type="button"
+              onClick={resetFiles}
+              className="inline-flex items-center gap-1.5 rounded-md border border-[#30363D] bg-[#21262D] px-3 py-1.5 text-xs font-medium text-[#E6EDF3] hover:bg-[#30363D] transition-colors"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Reset Diff
+            </button>
+
+            <button
+              type="button"
+              onClick={handleCopyReview}
+              className="inline-flex items-center gap-1.5 rounded-md bg-[#238636] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#2EA043] transition-colors"
+            >
+              {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+              {copied ? 'Copied' : 'Copy Review'}
+            </button>
+
             <a
               href="https://github.com/kirtan061/devpulse-ai-reviewer"
               target="_blank"
               rel="noopener noreferrer"
-              className="hidden sm:inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:border-cyan-400/50 transition-colors"
+              className="hidden sm:inline-flex items-center gap-1 rounded-md border border-[#30363D] px-2.5 py-1.5 text-xs font-medium text-[#7D8590] hover:text-white transition-colors"
             >
-              <Code2 className="h-4 w-4 text-cyan-400" />
-              GitHub Repo
+              Source
+              <ExternalLink className="h-3 w-3" />
             </a>
-            <button
-              type="button"
-              onClick={handleCopyMarkdown}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-cyan-500 px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-cyan-400 transition-colors"
-            >
-              {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-              {copied ? 'Copied PR Review' : 'Export Markdown'}
-            </button>
+          </div>
+        </div>
+
+        {/* Branch & Summary Sub-bar */}
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 border-t border-[#21262D] px-4 py-2 text-xs text-[#7D8590] sm:px-6">
+          <div className="flex items-center gap-2 font-mono">
+            <GitBranch className="h-3.5 w-3.5" />
+            <span className="rounded bg-[#21262D] px-1.5 py-0.5 text-[#79C0FF]">{pr.headBranch}</span>
+            <span>→</span>
+            <span className="rounded bg-[#21262D] px-1.5 py-0.5 text-[#E6EDF3]">{pr.baseBranch}</span>
+            <span className="hidden sm:inline">by @{pr.author}</span>
+          </div>
+          <div className="flex items-center gap-4 tabular-nums">
+            <span>PR Score: <strong className="text-[#E6EDF3]">{overallScore}/100</strong></span>
+            <span>Critical: <strong className="text-[#FF7B72]">{totalFindings.critical}</strong></span>
+            <span>Warnings: <strong className="text-[#E3B341]">{totalFindings.warning}</strong></span>
           </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
-        {/* Preset Selector Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
-          <div className="flex flex-wrap gap-2">
-            {PR_PRESETS.map((preset) => {
-              const active = preset.id === selectedPresetId;
-              return (
+      {/* Main Workbench */}
+      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+          {/* Changed Files Tree */}
+          <aside className="lg:col-span-3 space-y-3">
+            <div className="rounded-md border border-[#30363D] bg-[#161B22] overflow-hidden">
+              <div className="border-b border-[#30363D] px-3 py-2 text-xs font-semibold text-[#E6EDF3]">
+                Files changed ({fileAnalyses.length})
+              </div>
+              <div className="divide-y divide-[#21262D]">
+                {fileAnalyses.map((file) => {
+                  const active = file.path === activeFile.path;
+                  const issues =
+                    file.report.summary.critical + file.report.summary.warning;
+                  return (
+                    <button
+                      key={file.path}
+                      type="button"
+                      onClick={() => setActivePath(file.path)}
+                      className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 text-left text-xs transition-colors ${
+                        active
+                          ? 'bg-[#1F6FEB]/15 border-l-2 border-l-[#1F6FEB] text-white'
+                          : 'text-[#7D8590] hover:bg-[#21262D]/60 hover:text-[#E6EDF3]'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2 truncate font-mono">
+                        <FileCode2 className="h-3.5 w-3.5 shrink-0" />
+                        <span className="truncate">{file.path}</span>
+                      </span>
+                      {issues > 0 ? (
+                        <span className="shrink-0 rounded-full bg-[#F85149]/20 px-1.5 py-0.5 text-[10px] font-semibold text-[#FF7B72] tabular-nums">
+                          {issues}
+                        </span>
+                      ) : (
+                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#3FB950]" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="rounded-md border border-[#30363D] bg-[#161B22] p-3 text-xs space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[#7D8590]">File Health</span>
+                <span className="font-mono font-semibold text-white">
+                  {activeFile.report.score}/100 ({activeFile.report.grade})
+                </span>
+              </div>
+              <div className="h-1.5 w-full rounded-full bg-[#21262D] overflow-hidden">
+                <div
+                  style={{ width: `${activeFile.report.score}%` }}
+                  className={`h-full transition-all duration-300 ${
+                    activeFile.report.score >= 88
+                      ? 'bg-[#2EA043]'
+                      : activeFile.report.score >= 70
+                        ? 'bg-[#D29922]'
+                        : 'bg-[#F85149]'
+                  }`}
+                />
+              </div>
+              <p className="text-[11px] text-[#7D8590]">
+                Click <strong>Apply Fix</strong> on inline comments to patch the code and re-run checks live.
+              </p>
+            </div>
+          </aside>
+
+          {/* Code & Inline Diff Review */}
+          <section className="lg:col-span-9 rounded-md border border-[#30363D] bg-[#0D1117] overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#30363D] bg-[#161B22] px-4 py-2.5">
+              <div className="flex items-center gap-2 font-mono text-xs text-[#E6EDF3]">
+                <FileCode2 className="h-4 w-4 text-[#7D8590]" />
+                <span>{activeFile.path}</span>
+                <span className="rounded border border-[#30363D] px-1.5 py-0.5 text-[10px] text-[#7D8590]">
+                  {activeFile.language}
+                </span>
+              </div>
+
+              <div className="inline-flex rounded-md border border-[#30363D] bg-[#0D1117] p-0.5 text-xs">
                 <button
-                  key={preset.id}
                   type="button"
-                  onClick={() => handleSelectPreset(preset)}
-                  className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold border transition-colors ${
-                    active
-                      ? 'bg-cyan-500/15 border-cyan-400/60 text-cyan-200'
-                      : 'bg-[#0B1120] border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                  onClick={() => setViewMode('review')}
+                  className={`rounded px-2.5 py-1 font-medium ${
+                    viewMode === 'review' ? 'bg-[#21262D] text-white' : 'text-[#7D8590]'
                   }`}
                 >
-                  <GitPullRequest className="h-3.5 w-3.5" />
-                  {preset.title}
+                  Annotated Review
                 </button>
-              );
-            })}
-          </div>
-
-          <select
-            aria-label="Select language"
-            value={language}
-            onChange={(e) => setLanguage(e.target.value)}
-            className="rounded-xl border border-slate-800 bg-[#0B1120] px-3 py-2 text-xs font-semibold text-slate-200 focus:border-cyan-400 focus:outline-none"
-          >
-            <option value="python">Python (AST + Security)</option>
-            <option value="javascript">JavaScript / React</option>
-          </select>
-        </div>
-
-        {/* Main Split Workspace */}
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          {/* Code Editor Panel */}
-          <section className="lg:col-span-7 rounded-2xl border border-slate-800 bg-[#0B1120] overflow-hidden shadow-xl">
-            <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3 bg-[#0E1629]">
-              <div className="flex items-center gap-2 text-xs font-semibold text-slate-300">
-                <Terminal className="h-4 w-4 text-cyan-400" />
-                <span>Paste PR Diff or Source File</span>
-              </div>
-              <span className="text-xs font-mono text-slate-400">
-                {report.lines_analyzed} lines • {language}
-              </span>
-            </div>
-            <textarea
-              aria-label="Source code input"
-              value={code}
-              onChange={(e) => {
-                setSelectedPresetId('custom');
-                setCode(e.target.value);
-              }}
-              spellCheck={false}
-              rows={18}
-              className="w-full resize-y bg-[#070B16] p-4 font-mono text-xs sm:text-sm leading-relaxed text-emerald-100 focus:outline-none"
-            />
-          </section>
-
-          {/* Review Results Panel */}
-          <section className="lg:col-span-5 flex flex-col gap-5">
-            {/* Score Summary Card */}
-            <div className="rounded-2xl border border-slate-800 bg-[#0B1120] p-5">
-              <div className="flex items-center justify-between gap-4">
-                <div>
-                  <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                    PR Health Score
-                  </span>
-                  <div className="mt-1 flex items-baseline gap-2.5">
-                    <span className="text-4xl font-black tabular-nums" style={{ color: scoreColor }}>
-                      {report.score}
-                    </span>
-                    <span className="text-sm text-slate-400">/ 100</span>
-                    <span className="rounded-lg bg-slate-800 px-2.5 py-0.5 text-sm font-extrabold text-white">
-                      Grade {report.grade}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-3 gap-2 text-center">
-                  <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 px-3 py-2">
-                    <div className="text-lg font-extrabold text-rose-300 tabular-nums">
-                      {report.summary.critical}
-                    </div>
-                    <div className="text-[10px] font-semibold uppercase text-rose-200/80">
-                      Critical
-                    </div>
-                  </div>
-                  <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 px-3 py-2">
-                    <div className="text-lg font-extrabold text-amber-300 tabular-nums">
-                      {report.summary.warning}
-                    </div>
-                    <div className="text-[10px] font-semibold uppercase text-amber-200/80">
-                      Warn
-                    </div>
-                  </div>
-                  <div className="rounded-xl bg-cyan-500/10 border border-cyan-500/30 px-3 py-2">
-                    <div className="text-lg font-extrabold text-cyan-300 tabular-nums">
-                      {report.summary.info}
-                    </div>
-                    <div className="text-[10px] font-semibold uppercase text-cyan-200/80">
-                      Info
-                    </div>
-                  </div>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('editor')}
+                  className={`rounded px-2.5 py-1 font-medium ${
+                    viewMode === 'editor' ? 'bg-[#21262D] text-white' : 'text-[#7D8590]'
+                  }`}
+                >
+                  Edit Code
+                </button>
               </div>
             </div>
 
-            {/* Findings List */}
-            <div className="rounded-2xl border border-slate-800 bg-[#0B1120] p-5 flex-1">
-              <h2 className="text-sm font-bold uppercase tracking-wider text-slate-300 mb-4">
-                Automated Findings ({report.findings.length})
-              </h2>
+            {viewMode === 'editor' ? (
+              <textarea
+                aria-label="Edit file code"
+                value={activeFile.code}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setFiles((prev) =>
+                    prev.map((f) => (f.path === activeFile.path ? { ...f, code: val } : f)),
+                  );
+                }}
+                rows={18}
+                spellCheck={false}
+                className="w-full bg-[#0D1117] p-4 font-mono text-xs sm:text-sm leading-6 text-[#E6EDF3] focus:outline-none"
+              />
+            ) : (
+              <div className="overflow-x-auto font-mono text-xs leading-6">
+                {lines.map((lineText, idx) => {
+                  const lineNum = idx + 1;
+                  const lineFindings = findingsByLine[lineNum] || [];
+                  const topSev = lineFindings[0]?.severity;
+                  const rowHighlight = topSev ? SEVERITY_STYLE[topSev].row : '';
 
-              {report.findings.length === 0 ? (
-                <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-5 text-center">
-                  <CheckCircle2 className="mx-auto h-8 w-8 text-emerald-400" />
-                  <p className="mt-2 text-sm font-bold text-emerald-200">
-                    Clean PR — Ready to Merge!
-                  </p>
-                  <p className="mt-1 text-xs text-emerald-200/75">
-                    No hardcoded secrets, SQL injection vectors, or complexity smells detected.
-                  </p>
-                </div>
-              ) : (
-                <div className="space-y-3 max-h-[420px] overflow-y-auto pr-1">
-                  {report.findings.map((finding) => {
-                    const meta = SEVERITY_META[finding.severity] || SEVERITY_META.info;
-                    const Icon = meta.icon;
-                    return (
-                      <article
-                        key={finding.id}
-                        className={`rounded-xl border ${meta.border} bg-[#070B16] p-3.5`}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span
-                            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${meta.badge}`}
+                  return (
+                    <React.Fragment key={lineNum}>
+                      <div className={`flex hover:bg-[#161B22]/80 ${rowHighlight}`}>
+                        <span className="w-12 shrink-0 select-none border-r border-[#21262D] px-3 text-right text-[#6E7681]">
+                          {lineNum}
+                        </span>
+                        <pre className="flex-1 px-4 whitespace-pre text-[#E6EDF3]">
+                          {lineText || ' '}
+                        </pre>
+                      </div>
+
+                      {lineFindings.map((finding) => {
+                        const meta = SEVERITY_STYLE[finding.severity] || SEVERITY_STYLE.info;
+                        const Icon = meta.icon;
+                        return (
+                          <div
+                            key={finding.id}
+                            className="border-y border-[#30363D] bg-[#161B22] px-4 py-3 font-sans"
                           >
-                            <Icon className="h-3 w-3" />
-                            {meta.label} • {finding.category}
-                          </span>
-                          <span className="font-mono text-xs text-slate-400">
-                            Line {finding.line}
-                          </span>
-                        </div>
-                        <h3 className="mt-2 text-sm font-bold text-white">{finding.title}</h3>
-                        <p className="mt-1 text-xs text-slate-400">{finding.description}</p>
-                        <div className="mt-2.5 rounded-lg bg-slate-900/90 px-3 py-2 font-mono text-[11px] text-emerald-300 border border-slate-800">
-                          Fix: {finding.suggestion}
-                        </div>
-                      </article>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex items-center gap-2">
+                                <span
+                                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${meta.pill}`}
+                                >
+                                  <Icon className="h-3 w-3" />
+                                  {meta.label}
+                                </span>
+                                <span className="text-xs font-semibold text-white">
+                                  {finding.title}
+                                </span>
+                              </div>
+
+                              {finding.fixLine && (
+                                <button
+                                  type="button"
+                                  onClick={() => applyFix(finding.line, finding.fixLine)}
+                                  className="inline-flex items-center gap-1 rounded-md border border-[#2EA043]/50 bg-[#238636]/20 px-2.5 py-1 text-[11px] font-semibold text-[#3FB950] hover:bg-[#238636]/35 transition-colors"
+                                >
+                                  <Wand2 className="h-3 w-3" />
+                                  Apply Fix
+                                </button>
+                              )}
+                            </div>
+                            <p className="mt-1.5 text-xs text-[#8B949E]">
+                              {finding.description} — <span className="text-[#E6EDF3]">{finding.suggestion}</span>
+                            </p>
+                          </div>
+                        );
+                      })}
+                    </React.Fragment>
+                  );
+                })}
+              </div>
+            )}
           </section>
         </div>
       </main>
