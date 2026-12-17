@@ -12,6 +12,7 @@ import {
   RotateCcw,
   GitBranch,
   ExternalLink,
+  Plus,
 } from 'lucide-react';
 import { analyzeCodeLocally, PR_BUNDLES } from './engine/analyzer';
 
@@ -41,6 +42,10 @@ export function App() {
   const [files, setFiles] = useState(pr.files);
   const [activePath, setActivePath] = useState(pr.files[0].path);
   const [viewMode, setViewMode] = useState('review'); // 'review' | 'editor'
+  const [severityFilter, setSeverityFilter] = useState('all');
+  const [showNewFile, setShowNewFile] = useState(false);
+  const [newFileName, setNewFileName] = useState('custom_check.py');
+  const [newFileLang, setNewFileLang] = useState('python');
   const [copied, setCopied] = useState(false);
 
   const fileAnalyses = useMemo(
@@ -81,8 +86,41 @@ export function App() {
     );
   };
 
+  const applyAllFixes = () => {
+    const fixable = activeFile.report.findings.filter((f) => Boolean(f.fixLine));
+    if (fixable.length === 0) return;
+    setFiles((prev) =>
+      prev.map((file) => {
+        if (file.path !== activeFile.path) return file;
+        const nextLines = file.code.split('\n');
+        fixable.forEach((f) => {
+          nextLines[f.line - 1] = f.fixLine;
+        });
+        return { ...file, code: nextLines.join('\n') };
+      }),
+    );
+  };
+
+  const handleAddCustomFile = (e) => {
+    e.preventDefault();
+    const cleaned = newFileName.trim();
+    if (!cleaned) return;
+    const exists = files.some((f) => f.path === cleaned);
+    const finalPath = exists ? `${Date.now()}_${cleaned}` : cleaned;
+    const starter =
+      newFileLang === 'python'
+        ? 'def verify_input(user_id):\n    return str(user_id).strip()\n'
+        : 'export function formatCurrency(amount) {\n  return Number(amount).toFixed(2);\n}\n';
+    setFiles((prev) => [...prev, { path: finalPath, language: newFileLang, code: starter }]);
+    setActivePath(finalPath);
+    setViewMode('editor');
+    setShowNewFile(false);
+  };
+
   const resetFiles = () => {
     setFiles(pr.files);
+    setActivePath(pr.files[0].path);
+    setSeverityFilter('all');
   };
 
   const handleCopyReview = async () => {
@@ -106,11 +144,16 @@ export function App() {
   };
 
   const lines = activeFile.code.split('\n');
-  const findingsByLine = activeFile.report.findings.reduce((map, f) => {
+  const visibleFindings =
+    severityFilter === 'all'
+      ? activeFile.report.findings
+      : activeFile.report.findings.filter((f) => f.severity === severityFilter);
+  const findingsByLine = visibleFindings.reduce((map, f) => {
     map[f.line] = map[f.line] || [];
     map[f.line].push(f);
     return map;
   }, {});
+  const autoFixableCount = activeFile.report.findings.filter((f) => Boolean(f.fixLine)).length;
 
   return (
     <div className="min-h-screen bg-[#0D1117] text-[#E6EDF3] font-sans">
@@ -204,9 +247,44 @@ export function App() {
           {/* Changed Files Tree */}
           <aside className="lg:col-span-3 space-y-3">
             <div className="rounded-md border border-[#30363D] bg-[#161B22] overflow-hidden">
-              <div className="border-b border-[#30363D] px-3 py-2 text-xs font-semibold text-[#E6EDF3]">
-                Files changed ({fileAnalyses.length})
+              <div className="flex items-center justify-between border-b border-[#30363D] px-3 py-2 text-xs font-semibold text-[#E6EDF3]">
+                <span>Files changed ({fileAnalyses.length})</span>
+                <button
+                  type="button"
+                  onClick={() => setShowNewFile((p) => !p)}
+                  className="inline-flex items-center gap-1 rounded border border-[#30363D] bg-[#21262D] px-2 py-0.5 text-[11px] font-medium text-[#79C0FF] hover:bg-[#30363D]"
+                >
+                  <Plus className="h-3 w-3" />
+                  Custom
+                </button>
               </div>
+              {showNewFile && (
+                <form onSubmit={handleAddCustomFile} className="border-b border-[#30363D] bg-[#0D1117] p-2.5 space-y-2">
+                  <input
+                    type="text"
+                    value={newFileName}
+                    onChange={(e) => setNewFileName(e.target.value)}
+                    placeholder="filename.py"
+                    className="w-full rounded border border-[#30363D] bg-[#161B22] px-2 py-1 font-mono text-xs text-white focus:border-[#1F6FEB] focus:outline-none"
+                  />
+                  <div className="flex gap-1.5">
+                    <select
+                      value={newFileLang}
+                      onChange={(e) => setNewFileLang(e.target.value)}
+                      className="flex-1 rounded border border-[#30363D] bg-[#161B22] px-2 py-1 text-xs text-white"
+                    >
+                      <option value="python">Python</option>
+                      <option value="javascript">JavaScript</option>
+                    </select>
+                    <button
+                      type="submit"
+                      className="rounded bg-[#238636] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#2EA043]"
+                    >
+                      Add
+                    </button>
+                  </div>
+                </form>
+              )}
               <div className="divide-y divide-[#21262D]">
                 {fileAnalyses.map((file) => {
                   const active = file.path === activeFile.path;
@@ -276,25 +354,53 @@ export function App() {
                 </span>
               </div>
 
-              <div className="inline-flex rounded-md border border-[#30363D] bg-[#0D1117] p-0.5 text-xs">
-                <button
-                  type="button"
-                  onClick={() => setViewMode('review')}
-                  className={`rounded px-2.5 py-1 font-medium ${
-                    viewMode === 'review' ? 'bg-[#21262D] text-white' : 'text-[#7D8590]'
-                  }`}
-                >
-                  Annotated Review
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewMode('editor')}
-                  className={`rounded px-2.5 py-1 font-medium ${
-                    viewMode === 'editor' ? 'bg-[#21262D] text-white' : 'text-[#7D8590]'
-                  }`}
-                >
-                  Edit Code
-                </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {autoFixableCount > 0 && viewMode === 'review' && (
+                  <button
+                    type="button"
+                    onClick={applyAllFixes}
+                    className="inline-flex items-center gap-1 rounded-md border border-[#2EA043]/50 bg-[#238636]/20 px-2.5 py-1 text-xs font-semibold text-[#3FB950] hover:bg-[#238636]/35 transition-colors"
+                  >
+                    <Wand2 className="h-3.5 w-3.5" />
+                    Apply All ({autoFixableCount})
+                  </button>
+                )}
+
+                <div className="inline-flex rounded-md border border-[#30363D] bg-[#0D1117] p-0.5 text-xs">
+                  {['all', 'critical', 'warning', 'info'].map((sev) => (
+                    <button
+                      key={sev}
+                      type="button"
+                      onClick={() => setSeverityFilter(sev)}
+                      className={`rounded px-2 py-1 capitalize font-medium ${
+                        severityFilter === sev ? 'bg-[#21262D] text-white' : 'text-[#7D8590]'
+                      }`}
+                    >
+                      {sev}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="inline-flex rounded-md border border-[#30363D] bg-[#0D1117] p-0.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('review')}
+                    className={`rounded px-2.5 py-1 font-medium ${
+                      viewMode === 'review' ? 'bg-[#21262D] text-white' : 'text-[#7D8590]'
+                    }`}
+                  >
+                    Annotated Review
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('editor')}
+                    className={`rounded px-2.5 py-1 font-medium ${
+                      viewMode === 'editor' ? 'bg-[#21262D] text-white' : 'text-[#7D8590]'
+                    }`}
+                  >
+                    Edit Code
+                  </button>
+                </div>
               </div>
             </div>
 
