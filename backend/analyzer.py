@@ -19,10 +19,10 @@ class Finding:
 
 
 SECRET_PATTERN = re.compile(
-    r"""(?i)(api_key|secret_key|password|token|private_key)\s*[:=]\s*['"][^'"]{6,}['"]"""
+    r"""(?i)(api_key|api_secret|secret_key|auth_secret|password|token|private_key)\s*[:=]\s*['"][^'"]{6,}['"]"""
 )
 SQL_CONCAT_PATTERN = re.compile(
-    r"""(?i)(SELECT|INSERT|UPDATE|DELETE)\s+.+?(?:\+\s*\w+|\{[^}]+\}|%s)"""
+    r"""(?i)(SELECT|INSERT|UPDATE|DELETE)\s+.+?(?:\+\s*\w+|\{[^}]+\}|['"]\s*%\s*[\w(])"""
 )
 SHELL_TRUE_PATTERN = re.compile(r"""subprocess\.(run|Popen|call)\([^)]*shell\s*=\s*True""")
 EVAL_EXEC_PATTERN = re.compile(r"""\b(eval|exec|dangerouslySetInnerHTML)\b""")

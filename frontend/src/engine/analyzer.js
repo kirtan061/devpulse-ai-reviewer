@@ -1,5 +1,5 @@
-const SECRET_PATTERN = /(api_key|secret_key|password|token|private_key)\s*[:=]\s*['"][^'"]{6,}['"]/i;
-const SQL_CONCAT_PATTERN = /(SELECT|INSERT|UPDATE|DELETE)\s+.+?(?:\+\s*\w+|\{[^}]+\}|\$\{[^}]+\}|%s)/i;
+const SECRET_PATTERN = /(api_key|api_secret|secret_key|auth_secret|password|token|private_key)\s*[:=]\s*['"][^'"]{6,}['"]/i;
+const SQL_CONCAT_PATTERN = /(SELECT|INSERT|UPDATE|DELETE)\s+.+?(?:\+\s*\w+|\{[^}]+\}|\$\{[^}]+\}|['"]\s*%\s*[\w(])/i;
 const SHELL_TRUE_PATTERN = /subprocess\.(run|Popen|call)\([^)]*shell\s*=\s*True/;
 const EVAL_EXEC_PATTERN = /\b(eval|exec|dangerouslySetInnerHTML)\b/;
 const DEBUG_LOG_PATTERN = /\b(console\.log|print)\s*\(/;
