@@ -75,6 +75,8 @@ def fetch_active_packages(cursor, transmission: str):
   },
 ];
 
+const IGNORE_DIRECTIVE_PATTERN = /(?:#|\/\/)\s*devpulse-ignore\b/i;
+
 export function analyzeCodeLocally(code, language = 'python') {
   const lines = code.split('\n');
   const findings = [];
@@ -83,6 +85,12 @@ export function analyzeCodeLocally(code, language = 'python') {
     const lineNum = index + 1;
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('//')) return;
+
+    const prevLine = index > 0 ? lines[index - 1].trim() : '';
+    const isSuppressed =
+      IGNORE_DIRECTIVE_PATTERN.test(line) ||
+      ((prevLine.startsWith('#') || prevLine.startsWith('//')) && IGNORE_DIRECTIVE_PATTERN.test(prevLine));
+    if (isSuppressed) return;
 
     if (SECRET_PATTERN.test(line)) {
       findings.push({
@@ -214,5 +222,71 @@ export function analyzeCodeLocally(code, language = 'python') {
       info: findings.filter((f) => f.severity === 'info').length,
     },
     findings,
+  };
+}
+
+export function exportSarifReport(fileAnalyses = [], prMeta = {}) {
+  const rulesMap = new Map();
+  const results = [];
+
+  for (const file of fileAnalyses) {
+    const findings = file.report?.findings || [];
+    for (const f of findings) {
+      const ruleId = f.id.replace(/-\d+$/, '');
+      if (!rulesMap.has(ruleId)) {
+        rulesMap.set(ruleId, {
+          id: ruleId,
+          shortDescription: { text: f.title },
+          fullDescription: { text: f.description },
+          help: { text: f.suggestion },
+          properties: { category: f.category },
+        });
+      }
+
+      results.push({
+        ruleId,
+        level:
+          f.severity === 'critical'
+            ? 'error'
+            : f.severity === 'warning'
+              ? 'warning'
+              : 'note',
+        message: { text: `${f.title} — ${f.suggestion}` },
+        locations: [
+          {
+            physicalLocation: {
+              artifactLocation: { uri: file.path },
+              region: { startLine: f.line },
+            },
+          },
+        ],
+      });
+    }
+  }
+
+  return {
+    version: '2.1.0',
+    $schema: 'https://json.schemastore.org/sarif-2.1.0.json',
+    runs: [
+      {
+        tool: {
+          driver: {
+            name: 'DevPulse Code Reviewer',
+            informationUri: 'https://github.com/kirtan061/devpulse-ai-reviewer',
+            rules: Array.from(rulesMap.values()),
+          },
+        },
+        invocations: [
+          {
+            executionSuccessful: true,
+            properties: {
+              prNumber: prMeta.number ?? null,
+              headBranch: prMeta.headBranch || '',
+            },
+          },
+        ],
+        results,
+      },
+    ],
   };
 }

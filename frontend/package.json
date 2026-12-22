@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --port 5180",
+    "test": "node --test src/engine/analyzer.test.js",
     "build": "vite build",
     "preview": "vite preview"
   },

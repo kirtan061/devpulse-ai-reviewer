@@ -13,8 +13,10 @@ import {
   GitBranch,
   ExternalLink,
   Plus,
+  Download,
+  EyeOff,
 } from 'lucide-react';
-import { analyzeCodeLocally, PR_BUNDLES } from './engine/analyzer';
+import { analyzeCodeLocally, exportSarifReport, PR_BUNDLES } from './engine/analyzer';
 
 const SEVERITY_STYLE = {
   critical: {
@@ -84,6 +86,32 @@ export function App() {
         return { ...file, code: nextLines.join('\n') };
       }),
     );
+  };
+
+  const suppressLine = (lineNum) => {
+    const marker = activeFile.language === 'python' ? '# devpulse-ignore' : '// devpulse-ignore';
+    setFiles((prev) =>
+      prev.map((file) => {
+        if (file.path !== activeFile.path) return file;
+        const nextLines = file.code.split('\n');
+        const target = nextLines[lineNum - 1] || '';
+        if (!target.includes('devpulse-ignore')) {
+          nextLines[lineNum - 1] = `${target}  ${marker}`;
+        }
+        return { ...file, code: nextLines.join('\n') };
+      }),
+    );
+  };
+
+  const handleExportSarif = () => {
+    const sarif = exportSarifReport(fileAnalyses, pr);
+    const blob = new Blob([JSON.stringify(sarif, null, 2)], { type: 'application/sarif+json;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `devpulse-pr-${pr.number}.sarif.json`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const applyAllFixes = () => {
@@ -201,6 +229,15 @@ export function App() {
             >
               <RotateCcw className="h-3.5 w-3.5" />
               Reset Diff
+            </button>
+
+            <button
+              type="button"
+              onClick={handleExportSarif}
+              className="inline-flex items-center gap-1.5 rounded-md border border-[#30363D] bg-[#21262D] px-3 py-1.5 text-xs font-medium text-[#E6EDF3] hover:bg-[#30363D] transition-colors"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Export SARIF
             </button>
 
             <button
@@ -458,16 +495,27 @@ export function App() {
                                 </span>
                               </div>
 
-                              {finding.fixLine && (
+                              <div className="flex items-center gap-1.5">
                                 <button
                                   type="button"
-                                  onClick={() => applyFix(finding.line, finding.fixLine)}
-                                  className="inline-flex items-center gap-1 rounded-md border border-[#2EA043]/50 bg-[#238636]/20 px-2.5 py-1 text-[11px] font-semibold text-[#3FB950] hover:bg-[#238636]/35 transition-colors"
+                                  onClick={() => suppressLine(finding.line)}
+                                  title="Add inline devpulse-ignore comment"
+                                  className="inline-flex items-center gap-1 rounded-md border border-[#30363D] bg-[#21262D] px-2 py-1 text-[11px] font-medium text-[#C9D1D9] hover:bg-[#30363D] transition-colors"
                                 >
-                                  <Wand2 className="h-3 w-3" />
-                                  Apply Fix
+                                  <EyeOff className="h-3 w-3" />
+                                  Suppress
                                 </button>
-                              )}
+                                {finding.fixLine && (
+                                  <button
+                                    type="button"
+                                    onClick={() => applyFix(finding.line, finding.fixLine)}
+                                    className="inline-flex items-center gap-1 rounded-md border border-[#2EA043]/50 bg-[#238636]/20 px-2.5 py-1 text-[11px] font-semibold text-[#3FB950] hover:bg-[#238636]/35 transition-colors"
+                                  >
+                                    <Wand2 className="h-3 w-3" />
+                                    Apply Fix
+                                  </button>
+                                )}
+                              </div>
                             </div>
                             <p className="mt-1.5 text-xs text-[#8B949E]">
                               {finding.description} — <span className="text-[#E6EDF3]">{finding.suggestion}</span>
